@@ -188,9 +188,14 @@ class TargetController:
             self._unsubscribers.pop()()
 
     async def async_update_config(
-        self, config: RoomConfig, schedule_entity_id: str | None
+        self,
+        config: RoomConfig,
+        schedule_entity_id: str | None,
+        *,
+        stop_schedule: bool = False,
     ) -> None:
         """Adopt a new room configuration and possibly a new schedule helper."""
+        was_enabled = self.enabled
         self._config = config
         target = config.target_by_key(self.target.key)
         entity_changed = (
@@ -205,8 +210,12 @@ class TargetController:
             self._pending = _UNSET
             self.async_setup()
 
-        if not self.override.active and self.enabled:
-            await self._async_handle_block(self.active_block)
+        if not self.override.active:
+            if stop_schedule and was_enabled:
+                self._last_applied = None
+                await self._async_apply(None)
+            elif self.enabled:
+                await self._async_handle_block(self.active_block)
         self._async_update_issues()
         self._notify_listeners()
 

@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- **Plans can now name an upper outdoor temperature bound.** A plan previously could only say "activate at or above this temperature", so a cold-weather plan such as frost protection could only be expressed indirectly by putting thresholds on every *other* plan. A plan can now name a lower bound, an upper bound, both, or neither: `below 2` for a frost plan, `8` to `16` for a shoulder-season plan, and no bounds for the room's fallback. Bands are half open, so neighbours sharing a boundary never overlap, and where bands do overlap the more specific one wins. The hysteresis dead zone applies to both ends of a band. Existing plans are unaffected — a plan with only a lower bound behaves exactly as before.
+- **Plans can now name an upper outdoor temperature bound.** A plan previously could only say "activate at or above this temperature", so a cold-weather plan such as frost protection could only be expressed indirectly by putting thresholds on every *other* plan. A plan can now name a lower bound, an upper bound, both, or neither: `below 2` for a frost plan, `8` to `16` for a shoulder-season plan, and no bounds for the room's fallback. Bands are half open, so neighbours sharing a boundary never overlap, and where bands do overlap the more specific one wins. The hysteresis dead zone applies to both ends of a band. Existing stored lower bounds remain valid; automatic selection now honors uncovered temperatures as described under Fixed.
 
 ### Changed
 
@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Automatic outdoor-temperature selection no longer retains or chooses the nearest plan when no temperature band matches. A sole plan starting at 70°F cannot activate its schedule at 40.5°F; leaving all bands detaches scheduling and respects each target's off behavior, disabled schedules, and holds. Invalid sensor readings no longer guess a plan on startup, and non-finite readings raise the existing sensor repair issue.
 - Target chips on the card, and the target tabs in the schedule and copy dialogs, repeated the room name on every entry — a room called `Family Room Climate Schedule` produced chips reading `Family Room Climate Schedule Minisplit`, which truncated and hid the part that actually distinguishes them. The wrapper entity now publishes a `target_name` attribute holding just the target's own name, and the card uses it.
 - The schedule, copy and hold dialogs rendered their action buttons through Home Assistant's `primaryAction` and `secondaryAction` dialog slots, which current releases no longer render. The buttons collapsed to zero size, so **a hold or a day copy could not be confirmed from the dashboard at all**. Every dialog action is now drawn inside the dialog body.
 - The card test suite opened the schedule editor on the current day but only defined blocks for Monday, so it passed from Monday to Friday and failed at the weekend. The clock is now pinned.

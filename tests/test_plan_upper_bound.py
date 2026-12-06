@@ -133,20 +133,18 @@ async def test_hysteresis_applies_to_an_upper_bound(
     )
 
 
-async def test_a_gap_between_bands_holds_the_current_plan(
+async def test_a_gap_between_bands_has_no_active_plan(
     hass: HomeAssistant,
 ) -> None:
-    """Plans that leave a gap must not drop the room's schedule."""
+    """A gap must not apply a plan outside its configured temperature band."""
     cold = PlanConfig(id="cold", name="Cold", max_outdoor_temp=5.0)
     hot = PlanConfig(id="hot", name="Hot", min_outdoor_temp=20.0)
 
-    # 12 degrees falls in the gap; the plan in force simply stays.
-    assert _resolve(hass, [cold, hot], 12.0, current=cold) == "Cold"
-    assert _resolve(hass, [cold, hot], 12.0, current=hot) == "Hot"
+    assert _resolve(hass, [cold, hot], 12.0, current=cold) is None
+    assert _resolve(hass, [cold, hot], 12.0, current=hot) is None
 
-    # With no plan yet resolved, the nearest band is used rather than nothing.
-    assert _resolve(hass, [cold, hot], 6.0) == "Cold"
-    assert _resolve(hass, [cold, hot], 19.0) == "Hot"
+    assert _resolve(hass, [cold, hot], 6.0) is None
+    assert _resolve(hass, [cold, hot], 19.0) is None
 
 
 async def test_bounds_round_trip_through_storage(hass: HomeAssistant) -> None:

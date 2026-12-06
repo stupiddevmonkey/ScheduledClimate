@@ -145,7 +145,11 @@ Bands are half open, so a plan ending at `16` and one starting at `16` never ove
 
 For example, with a `Winter` plan that has no bounds, a `Summer` plan starting at `18`, and a hysteresis of `2`: the room moves to `Summer` at `19` and back to `Winter` below `17`. The same dead zone applies to an upper bound, so a `Frost` plan ending at `2` is entered below `1` and left at `3`.
 
-Selecting a plan by hand overrides the sensor and stays put until **Automatic** is selected again. If the sensor becomes unavailable or stops reporting a number, the last resolved plan stays in force and a repair issue is raised. If your plans leave a gap that no band covers, the plan already in force simply stays.
+Enter bounds and hysteresis in the outdoor sensor's reported unit, not the wrapped thermostat's unit. For a sensor reporting Fahrenheit, a lower bound of `70` means **at or above 70°F**; no Celsius conversion is performed.
+
+Selecting a plan by hand overrides the sensor and stays put until **Automatic** is selected again. If the sensor becomes unavailable or stops reporting a finite number, the last resolved plan stays in force and a repair issue is raised. At startup, an unusable sensor without a previously resolved plan leaves automatic scheduling inactive instead of guessing a plan.
+
+If no plan matches the reading, no automatic plan is active. A sole plan with a lower bound of `70` therefore cannot start its schedule at `40.5`. Once the reading leaves an active band's hysteresis margin, its schedule is detached immediately, without waiting for the sustain delay. Previously scheduled targets follow their configured **Off behavior**: **Turn off** turns them off, while **Ignore** leaves their current settings unchanged. Disabled schedules and active holds are not overridden; manual timers continue to work. Returning to a matching band resumes scheduling after the configured sustain delay. To keep a schedule active at every temperature, add an unbounded fallback plan.
 
 ## Add the dashboard card
 

@@ -11,6 +11,7 @@ sustain delay ignores brief excursions.
 from __future__ import annotations
 
 import logging
+import math
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any, TypedDict
@@ -59,9 +60,10 @@ def _as_temperature(value: Any) -> float | None:
     if not isinstance(value, str) or value in UNUSABLE_STATES:
         return None
     try:
-        return float(value)
+        temperature = float(value)
     except ValueError:
         return None
+    return temperature if math.isfinite(temperature) else None
 
 
 class PlanSelector:
@@ -287,29 +289,7 @@ class PlanSelector:
             if current.matches(temperature, widen=half):
                 return current
 
-        best = next((plan for plan in candidates if plan.matches(temperature)), None)
-        if best is not None:
-            return best
-
-        # Every band excludes the reading, which only happens when the plans
-        # leave a gap. Hold the current plan rather than dropping the room's
-        # schedule, and otherwise fall back to the nearest band.
-        return current or self._nearest_band(temperature)
-
-    def _nearest_band(self, temperature: float) -> PlanConfig | None:
-        """Return the plan whose band sits closest to an uncovered reading."""
-
-        def distance(plan: PlanConfig) -> float:
-            low = plan.min_outdoor_temp
-            high = plan.max_outdoor_temp
-            if low is not None and temperature < low:
-                return low - temperature
-            if high is not None and temperature >= high:
-                return temperature - high
-            return 0.0
-
-        ordered = self._config.ordered_plans
-        return min(ordered, key=distance) if ordered else None
+        return next((plan for plan in candidates if plan.matches(temperature)), None)
 
     def _candidate(self) -> PlanConfig | None:
         """Return the plan the current configuration and reading imply."""
@@ -324,7 +304,7 @@ class PlanSelector:
         temperature = self.outdoor_temperature
         if temperature is None:
             # Hold the last resolved plan rather than guessing.
-            return self.active_plan or self._config.ordered_plans[0]
+            return self.active_plan
         return self._band_for(temperature)
 
     @callback
@@ -335,6 +315,8 @@ class PlanSelector:
             self._cancel_pending()
             if self._resolved_id is not None:
                 self._resolved_id = None
+                self.hass.async_create_task(self._async_save())
+                _LOGGER.debug("%s has no active plan", self.entry.title)
                 if notify:
                     self._notify_listeners()
             return

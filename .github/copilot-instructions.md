@@ -341,8 +341,7 @@ Generated code should pass:
 
 ## Documentation
 
-* All new features and changes must be documented in the appropriate sections of the project documentation. Include usage examples and configuration instructions where applicable.
-* Any element that is documented and has a corresponding UI element should include a screenshot or visual reference in the documentation. Add helping text or annotations to the screenshot where necessary to clarify usage.
+- The root README.md should be a description of the project and advertisment of it's features and capabilities. Keep documentaion in dedicated doc files and be highly detailed in the instructions. Use playwrite to take and add screenshots to the readme and documention to enhance their usability. Documentation and associated media should be updated when any signifigant changes are made or features added.
 
 ## Changelog
 
