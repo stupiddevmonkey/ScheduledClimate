@@ -104,7 +104,9 @@ class RoomCoordinator:
         """Hand each controller the schedule helper for the active plan."""
         for key, controller in self.controllers.items():
             await controller.async_update_config(
-                self.config, self.plans.schedule_entity_id(key)
+                self.config,
+                self.plans.schedule_entity_id(key),
+                stop_schedule=self.plans.active_plan is None,
             )
         self.async_notify()
 

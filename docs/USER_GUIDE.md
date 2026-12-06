@@ -54,36 +54,55 @@ Existing entries migrate automatically. The entry becomes a room holding its one
 
 ## Configure the room
 
-Open **Settings > Devices & services > Scheduled Climate** and select **Configure** on the entry. The options are a menu:
+Open **Settings > Devices & services > Scheduled Climate** and select **Configure** on the entry. The native Home Assistant dialog now has three grouped areas, rather than separate paths for plan selection, plan rules and helper links:
 
 ![Scheduled Climate options menu](images/schedule-settings.png)
 
 | Menu entry | Purpose |
 | --- | --- |
-| **Add a climate entity** | Adds another target to the room. |
-| **Edit a climate entity** | Renames a target, re-points it at a different climate entity, changes how it reacts to its schedule, or removes it from the room. |
-| **Add a plan** | Creates a named plan, optionally with an icon and the outdoor temperature at or above which it takes over. |
-| **Edit a plan** | Renames a plan, changes its icon or temperature threshold, or deletes it. |
-| **Link a schedule helper** | Points one target *and* one plan at a schedule helper. |
-| **Plan selection** | Chooses whether the active plan is picked by hand or from an outdoor temperature sensor. |
-| **Holds** | Sets the default and maximum length of a temporary hold. |
-| **Wrapped entities** | Chooses whether the original climate entities stay visible. |
+| **Plans & automatic selection** | Configures how the room chooses a plan, then edits that plan's rules, helper links and enabled targets in one guided workflow. |
+| **Climate entities** | Adds a target or edits its name, thermostat, schedule behavior and membership in the room. |
+| **Room preferences** | Controls original-entity visibility and the default and maximum temporary hold lengths. |
 
 Removing a target or deleting a plan never deletes the schedule helpers you own; only the link to them is dropped.
+
+The controls use Home Assistant's entity pickers, radio choices, checkboxes and numeric selectors. Field descriptions explain less obvious settings. Expand **Advanced: prevent frequent switching** for the dead-band slider and entry delay, or **Temporary hold limits** in room preferences for hold durations. These sections are collapsed initially; leaving them untouched preserves their existing values.
+
+### Configure a plan and its selection rule together
+
+1. Select **Plans & automatic selection**.
+2. Choose **Choose the plan by hand** or **Follow an outdoor temperature sensor**. The mode applies to the whole room, not just the plan being edited.
+3. For outdoor mode, select a numeric outdoor temperature entity. Bounds use its reported unit. Sensors, number entities and input-number helpers are supported; avoid entities that report something other than a temperature.
+4. Optionally expand **Advanced: prevent frequent switching** to adjust the temperature dead band and the delay before entering a new plan.
+5. Under **Next**, choose **Edit a plan and its schedules** and pick the plan, or **Create a new plan**. Select **Next** to continue. Nothing is saved yet.
+6. On **Plan rules & schedules**, enter a name and optionally choose an icon. In outdoor mode, the **Outdoor temperature rule** section contains the inclusive **At or above** and exclusive **Below** bounds. Manual mode hides these inactive controls but preserves any previously stored bounds.
+7. In **Schedule helpers by climate entity**, select the pencil (**Edit**). Use the graphical entity picker labeled with each target's name to link its existing helper, then select **Save** to return to the plan. Clear a target's field to unlink just that target, or use the remove (**Delete**) icon beside the helper list to unlink every target in this plan. Neither action deletes the helpers.
+8. Under **Climate entities that follow schedules**, check the targets that should run automatically. Unchecked targets stay paused. This enable/pause setting belongs to each target and applies across all plans; it is not unique to the plan being edited.
+9. Select **Submit** to save the selection settings, plan rules, helper links and target enable states together. Cancelling before this final submit leaves the stored configuration unchanged.
+
+![Plan rules and schedule links in one guided form](images/options-plan-details.png)
+
+![Graphical schedule-helper picker labeled with the target name](images/options-plan-helpers.png)
+
+To change only the room's selection mode, sensor or switching behavior, choose **Save selection settings only** on the first screen. This saves immediately without opening a plan editor or changing any plan's rules or links.
+
+To delete a plan, edit it and check **Delete this plan** on the second screen. The option is available only when another plan will remain. Deleting ignores other plan edits on that screen; the staged room selection settings are still saved. Schedule helpers are never deleted.
+
+**Selection mode is not a manual override reset.** If a plan was pinned through the dashboard or a service, configuring outdoor mode does not silently override that choice. Select **Automatic** in the dashboard's plan picker or the room's schedule-plan select entity to return control to the outdoor sensor.
 
 ### Why your thermostats disappear from pickers
 
 Each climate entity you add is mirrored by a Scheduled Climate entity — for example `climate.living_room` gains `climate.living_room_scheduled`. Leaving both visible would show every thermostat twice, so the original is **hidden** while Scheduled Climate wraps it. This is the same approach Home Assistant uses for its own `switch_as_x` helper.
 
-![Wrapped entities option](images/options-wrapped-entities.png)
+![Room preferences and temporary hold limits](images/options-wrapped-entities.png)
 
 Hiding affects the user interface only. Automations, scripts, history and the REST and websocket APIs keep addressing the original entity exactly as before, and the wrapper forwards every command to it.
 
-The original becomes visible again automatically when you remove the target from the room or uninstall the integration. To keep both visible, turn off **Wrapped entities** in the options. An entity you hid yourself is left alone.
+The original becomes visible again automatically when you remove the target from the room or uninstall the integration. To keep both visible, open **Room preferences** and turn off **Hide the original climate entities**. An entity you hid yourself is left alone.
 
 ### Per-target schedule behaviour
 
-**Edit a climate entity** exposes these settings for the selected target.
+Open **Climate entities > Edit a climate entity** to adjust these settings for the selected target. The plan editor also provides the enable/pause checkboxes, so enabling a schedule no longer requires a separate trip here.
 
 ![Per-target schedule settings](images/options-target.png)
 
@@ -98,7 +117,7 @@ Because these settings are per target, one device in a room can be paused while 
 
 ### Schedule helpers, one per target and plan
 
-A Home Assistant schedule helper stores a flat set of values per time block, so it cannot describe two devices at once. Scheduled Climate therefore uses **one helper for each target and plan pair**. A room with two devices and two plans uses four helpers. The card creates and links them for you — open the schedule editor, pick the plan and target, and select **Create schedule** — or link existing helpers from **Link a schedule helper** in the options.
+A Home Assistant schedule helper stores a flat set of values per time block, so it cannot describe two devices at once. Scheduled Climate therefore uses **one helper for each target and plan pair**. A room with two devices and two plans uses four helpers. The card creates and links them for you — open the schedule editor, pick the plan and target, and select **Create schedule** — or link existing helpers on the second screen of **Plans & automatic selection**. The Configure dialog links existing helpers; create and edit their weekly blocks in the dashboard's visual schedule editor.
 
 ## Plans and seasonal switching
 
@@ -124,7 +143,7 @@ data:
 
 ### Automatic selection from an outdoor temperature sensor
 
-Set **Plan selection** to *Follow an outdoor temperature sensor* and choose the sensor. Then give each plan the outdoor temperature band it applies to. A plan can name a lower bound, an upper bound, both, or neither:
+Open **Plans & automatic selection**, choose *Follow an outdoor temperature sensor* and select the sensor, then continue to the plan's rules and schedules on the next screen. Give each plan the outdoor temperature band it applies to. A plan can name a lower bound, an upper bound, both, or neither:
 
 | Plan bounds | Applies when |
 | --- | --- |
@@ -140,12 +159,28 @@ Bands are half open, so a plan ending at `16` and one starting at `16` never ove
 | Setting | Behavior |
 | --- | --- |
 | **Outdoor temperature sensor** | The entity whose numeric state drives the choice. |
-| **Hysteresis** | The width of the dead band around each threshold. The active plan keeps its band until the reading leaves it by half this width, which stops the selection flapping at a boundary. |
-| **Sustain the reading for** | How long a new band must hold continuously before the plan actually switches. Set to `0` to switch immediately. |
+| **Temperature dead band** | The width of the dead band around each threshold (hysteresis). The active plan keeps its band until the reading leaves it by half this width, which stops the selection flapping at a boundary. Expand the advanced switching section to adjust the slider. |
+| **Wait before entering a new plan** | How long a new band must hold continuously before the plan actually switches (sustain delay). Set to `0` to switch immediately. |
 
 For example, with a `Winter` plan that has no bounds, a `Summer` plan starting at `18`, and a hysteresis of `2`: the room moves to `Summer` at `19` and back to `Winter` below `17`. The same dead zone applies to an upper bound, so a `Frost` plan ending at `2` is entered below `1` and left at `3`.
 
-Selecting a plan by hand overrides the sensor and stays put until **Automatic** is selected again. If the sensor becomes unavailable or stops reporting a number, the last resolved plan stays in force and a repair issue is raised. If your plans leave a gap that no band covers, the plan already in force simply stays.
+Enter bounds and hysteresis in the outdoor sensor's reported unit, not the wrapped thermostat's unit. For a sensor reporting Fahrenheit, a lower bound of `70` means **at or above 70°F**; no Celsius conversion is performed.
+
+#### Example: only schedule cooling at 70°F or warmer
+
+1. Open **Plans & automatic selection**, choose outdoor selection and pick a sensor whose state is reported in **°F**.
+2. To switch at the exact boundary, expand the advanced section and set **Temperature dead band** and **Wait before entering a new plan** to `0`. Nonzero values deliberately retain a plan near its boundary or delay entry.
+3. Edit or create the cooling plan and continue.
+4. Set **At or above** to `70` and leave **Below** empty.
+5. Link each cooling target's helper and check the targets that should follow schedules. Submit to save.
+6. Select **Automatic** in the dashboard plan picker if a plan was previously pinned manually.
+7. Ensure **Climate entities > Edit a climate entity > When no block is active** is set to **Turn the climate entity off** if cooling should also stop after leaving the plan.
+
+With no unbounded fallback, `40.5°F` leaves this plan inactive even if its weekly helper is currently on. At `70°F`, the helper's active block is applied; a lower reading detaches the schedule and follows the target's off behavior. An unbounded fallback intentionally supplies another schedule below the cooling threshold, so do not add one unless that is what you want.
+
+Selecting a plan by hand overrides the sensor and stays put until **Automatic** is selected again. If the sensor becomes unavailable or stops reporting a finite number, the last resolved plan stays in force and a repair issue is raised. At startup, an unusable sensor without a previously resolved plan leaves automatic scheduling inactive instead of guessing a plan.
+
+If no plan matches the reading, no automatic plan is active. A sole plan with a lower bound of `70` therefore cannot start its schedule at `40.5`. Once the reading leaves an active band's hysteresis margin, its schedule is detached immediately, without waiting for the sustain delay. Previously scheduled targets follow their configured **Off behavior**: **Turn off** turns them off, while **Ignore** leaves their current settings unchanged. Disabled schedules and active holds are not overridden; manual timers continue to work. Returning to a matching band resumes scheduling after the configured sustain delay. To keep a schedule active at every temperature, add an unbounded fallback plan.
 
 ## Add the dashboard card
 

@@ -10,9 +10,9 @@ from homeassistant import config_entries
 from homeassistant.components.climate import ATTR_HVAC_MODES, HVACMode
 from homeassistant.components.schedule import DOMAIN as SCHEDULE_DOMAIN
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import CONF_NAME, Platform
+from homeassistant.const import ATTR_UNIT_OF_MEASUREMENT, CONF_NAME, Platform
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.data_entry_flow import FlowResult
+from homeassistant.data_entry_flow import FlowResult, section
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.selector import (
     BooleanSelector,
@@ -22,6 +22,9 @@ from homeassistant.helpers.selector import (
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
+    ObjectSelector,
+    ObjectSelectorConfig,
+    ObjectSelectorField,
     SelectOptionDict,
     SelectSelector,
     SelectSelectorConfig,
@@ -30,26 +33,35 @@ from homeassistant.helpers.selector import (
 )
 
 from .const import (
+    CONF_ACTIVATION,
     CONF_APPLY_ON_START,
     CONF_DEFAULT_HVAC_MODE,
     CONF_HIDE_TARGETS,
+    CONF_HOLD_LIMITS,
     CONF_HYSTERESIS,
     CONF_OFF_BEHAVIOR,
     CONF_OUTDOOR_TEMP_ENTITY_ID,
     CONF_OVERRIDE_DEFAULT_MINUTES,
     CONF_OVERRIDE_MAX_MINUTES,
+    CONF_PLAN_ACTION,
+    CONF_PLAN_CHOICE,
     CONF_PLAN_ICON,
     CONF_PLAN_MAX_OUTDOOR_TEMP,
     CONF_PLAN_MIN_OUTDOOR_TEMP,
     CONF_PLAN_SELECTION_MODE,
     CONF_SCHEDULE_ENABLED,
-    CONF_SCHEDULE_ENTITY_ID,
+    CONF_SCHEDULE_LINKS,
+    CONF_SCHEDULED_TARGETS,
     CONF_SUSTAIN_MINUTES,
+    CONF_SWITCHING,
     CONF_TARGET_ENTITY_ID,
     CONF_TARGETS,
     DEFAULT_PLAN_NAME,
     DOMAIN,
     OFF_BEHAVIORS,
+    PLAN_ACTION_ADD,
+    PLAN_ACTION_EDIT,
+    PLAN_ACTION_SETTINGS,
     PLAN_MODE_OUTDOOR_TEMP,
     PLAN_MODES,
 )
@@ -68,18 +80,12 @@ from .models import (
 from .visibility import async_unhide_targets
 
 CONF_TARGET = "target"
-CONF_PLAN = "plan"
 CONF_REMOVE = "remove"
 
 OPTIONS_MENU = (
-    "add_target",
-    "edit_target",
-    "add_plan",
-    "edit_plan",
-    "link_schedule",
-    "plan_selection",
-    "override",
-    "visibility",
+    "plans",
+    "targets",
+    "preferences",
 )
 
 
@@ -134,11 +140,12 @@ def _target_error(
     return None
 
 
-def _temperature_selector() -> NumberSelector:
+def _temperature_selector(unit: str | None = None) -> NumberSelector:
     """Return the selector used for an outdoor temperature bound."""
-    return NumberSelector(
-        NumberSelectorConfig(min=-80, max=80, step=0.5, mode=NumberSelectorMode.BOX)
-    )
+    config = NumberSelectorConfig(step=0.5, mode=NumberSelectorMode.BOX)
+    if unit:
+        config["unit_of_measurement"] = unit
+    return NumberSelector(config)
 
 
 def _initial_schema(defaults: dict[str, Any] | None = None) -> vol.Schema:
@@ -239,6 +246,7 @@ class ScheduledClimateOptionsFlow(config_entries.OptionsFlow):
         """Initialize the options flow."""
         self._target_key: str | None = None
         self._plan_id: str | None = None
+        self._selection: PlanSelectionConfig | None = None
 
     @property
     def room(self) -> RoomConfig:
@@ -253,15 +261,389 @@ class ScheduledClimateOptionsFlow(config_entries.OptionsFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
         """Show what can be configured for this room."""
+        return self.async_show_menu(step_id="init", menu_options=list(OPTIONS_MENU))
+
+    async def async_step_targets(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
+        """Group adding and editing the room's climate entities."""
+        options = ["add_target"]
+        if self.room.targets:
+            options.insert(0, "edit_target")
+        return self.async_show_menu(step_id="targets", menu_options=options)
+
+    def _sensor_unit(self, selection: PlanSelectionConfig) -> str | None:
+        """Return the sensor's reported unit without converting stored bounds."""
+        state = (
+            self.hass.states.get(selection.outdoor_temp_entity_id)
+            if selection.outdoor_temp_entity_id
+            else None
+        )
+        unit = state.attributes.get(ATTR_UNIT_OF_MEASUREMENT) if state else None
+        return unit if isinstance(unit, str) and unit else None
+
+    async def async_step_plans(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
+        """Stage selection settings and continue directly into a plan's rules."""
         room = self.room
-        menu_options = [
-            option
-            for option in OPTIONS_MENU
-            if not (option == "edit_target" and not room.targets)
-            and not (option == "edit_plan" and not room.plans)
-            and not (option == "link_schedule" and not (room.targets and room.plans))
-        ]
-        return self.async_show_menu(step_id="init", menu_options=menu_options)
+        selection = self._selection or room.plan_selection
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            mode = user_input[CONF_PLAN_SELECTION_MODE]
+            outdoor = user_input.get(CONF_OUTDOOR_TEMP_ENTITY_ID) or None
+            switching = user_input.get(CONF_SWITCHING, {})
+            selection = PlanSelectionConfig(
+                mode=mode,
+                outdoor_temp_entity_id=outdoor,
+                hysteresis=float(switching.get(CONF_HYSTERESIS, selection.hysteresis)),
+                sustain_minutes=int(
+                    switching.get(CONF_SUSTAIN_MINUTES, selection.sustain_minutes)
+                ),
+            )
+            action = user_input[CONF_PLAN_ACTION]
+            if mode == PLAN_MODE_OUTDOOR_TEMP and outdoor is None:
+                errors[CONF_OUTDOOR_TEMP_ENTITY_ID] = "outdoor_sensor_required"
+            elif (
+                mode == PLAN_MODE_OUTDOOR_TEMP
+                and outdoor
+                and self.hass.states.get(outdoor) is None
+            ):
+                errors[CONF_OUTDOOR_TEMP_ENTITY_ID] = "outdoor_sensor_not_found"
+            elif (
+                action == PLAN_ACTION_EDIT
+                and room.plan_by_id(user_input.get(CONF_PLAN_CHOICE)) is None
+            ):
+                errors[CONF_PLAN_CHOICE] = "plan_required"
+            elif action == PLAN_ACTION_SETTINGS:
+                return self.async_create_entry(
+                    data=options_from_config(room, plan_selection=selection)
+                )
+            else:
+                self._selection = selection
+                self._plan_id = (
+                    user_input[CONF_PLAN_CHOICE] if action == PLAN_ACTION_EDIT else None
+                )
+                return await self.async_step_plan_details()
+
+        unit = self._sensor_unit(selection)
+        hysteresis_config = NumberSelectorConfig(
+            min=0, max=20, step=0.5, mode=NumberSelectorMode.SLIDER
+        )
+        if unit:
+            hysteresis_config["unit_of_measurement"] = unit
+        schema: dict[vol.Marker, Any] = {
+            vol.Required(
+                CONF_PLAN_SELECTION_MODE, default=selection.mode
+            ): SelectSelector(
+                SelectSelectorConfig(
+                    options=list(PLAN_MODES),
+                    mode=SelectSelectorMode.LIST,
+                    translation_key="plan_selection_mode",
+                )
+            ),
+            vol.Optional(CONF_OUTDOOR_TEMP_ENTITY_ID): EntitySelector(
+                EntitySelectorConfig(
+                    domain=[Platform.SENSOR, Platform.NUMBER, "input_number"]
+                )
+            ),
+            vol.Optional(CONF_SWITCHING): section(
+                vol.Schema(
+                    {
+                        vol.Required(
+                            CONF_HYSTERESIS, default=selection.hysteresis
+                        ): NumberSelector(hysteresis_config),
+                        vol.Required(
+                            CONF_SUSTAIN_MINUTES, default=selection.sustain_minutes
+                        ): NumberSelector(
+                            NumberSelectorConfig(
+                                min=0,
+                                max=1440,
+                                step=1,
+                                mode=NumberSelectorMode.BOX,
+                                unit_of_measurement="min",
+                            )
+                        ),
+                    }
+                ),
+                {"collapsed": True},
+            ),
+            vol.Required(
+                CONF_PLAN_ACTION,
+                default=PLAN_ACTION_EDIT if room.plans else PLAN_ACTION_ADD,
+            ): SelectSelector(
+                SelectSelectorConfig(
+                    options=[
+                        PLAN_ACTION_EDIT,
+                        PLAN_ACTION_ADD,
+                        PLAN_ACTION_SETTINGS,
+                    ],
+                    mode=SelectSelectorMode.LIST,
+                    translation_key="plan_action",
+                )
+            ),
+        }
+        if room.plans:
+            schema[vol.Optional(CONF_PLAN_CHOICE)] = SelectSelector(
+                SelectSelectorConfig(
+                    options=[
+                        SelectOptionDict(value=plan.id, label=plan.name)
+                        for plan in room.plans
+                    ],
+                    mode=SelectSelectorMode.DROPDOWN,
+                )
+            )
+        return self.async_show_form(
+            step_id="plans",
+            data_schema=self.add_suggested_values_to_schema(
+                vol.Schema(schema),
+                user_input
+                if user_input is not None
+                else {
+                    CONF_OUTDOOR_TEMP_ENTITY_ID: selection.outdoor_temp_entity_id,
+                    CONF_PLAN_CHOICE: room.plans[0].id if room.plans else None,
+                },
+            ),
+            errors=errors,
+            last_step=False,
+        )
+
+    async def async_step_plan_details(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
+        """Save a plan, its helpers and the staged room selection together."""
+        room = self.room
+        selection = self._selection or room.plan_selection
+        plan = room.plan_by_id(self._plan_id)
+        if self._plan_id is not None and plan is None:
+            return self.async_abort(reason="no_plans")
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            if user_input.get(CONF_REMOVE):
+                if plan is None or len(room.plans) <= 1:
+                    errors["base"] = "last_plan"
+                else:
+                    return self.async_create_entry(
+                        data=options_from_config(
+                            room,
+                            plans=[item for item in room.plans if item.id != plan.id],
+                            plan_selection=selection,
+                        )
+                    )
+            else:
+                name = user_input[CONF_NAME].strip()
+                clash = room.plan_by_name(name)
+                activation = user_input.get(CONF_ACTIVATION, {})
+                minimum = (
+                    activation.get(CONF_PLAN_MIN_OUTDOOR_TEMP)
+                    if selection.mode == PLAN_MODE_OUTDOOR_TEMP
+                    else plan.min_outdoor_temp
+                    if plan
+                    else None
+                )
+                maximum = (
+                    activation.get(CONF_PLAN_MAX_OUTDOOR_TEMP)
+                    if selection.mode == PLAN_MODE_OUTDOOR_TEMP
+                    else plan.max_outdoor_temp
+                    if plan
+                    else None
+                )
+                schedules = user_input.get(CONF_SCHEDULE_LINKS, {})
+                if not name:
+                    errors[CONF_NAME] = "plan_name_required"
+                elif clash is not None and (plan is None or clash.id != plan.id):
+                    errors[CONF_NAME] = "plan_name_taken"
+                elif minimum is not None and maximum is not None and minimum >= maximum:
+                    errors["base"] = "plan_band_inverted"
+                elif any(
+                    room.target_by_key(key) is None
+                    or not isinstance(entity_id, str)
+                    or not entity_id.startswith(f"{SCHEDULE_DOMAIN}.")
+                    or self.hass.states.get(entity_id) is None
+                    for key, entity_id in schedules.items()
+                ):
+                    errors[CONF_SCHEDULE_LINKS] = "schedule_not_found"
+                else:
+                    updated = PlanConfig(
+                        id=plan.id if plan else new_key(),
+                        name=name,
+                        icon=user_input.get(CONF_PLAN_ICON) or None,
+                        min_outdoor_temp=minimum,
+                        max_outdoor_temp=maximum,
+                        schedules=schedules,
+                    )
+                    plans = (
+                        [updated if item.id == plan.id else item for item in room.plans]
+                        if plan
+                        else [*room.plans, updated]
+                    )
+                    enabled = set(user_input[CONF_SCHEDULED_TARGETS])
+                    behaviors = {
+                        target.key: replace(
+                            room.behavior_for(target.key),
+                            schedule_enabled=target.key in enabled,
+                        )
+                        for target in room.targets
+                    }
+                    return self.async_create_entry(
+                        data=options_from_config(
+                            room,
+                            plans=plans,
+                            behaviors=behaviors,
+                            plan_selection=selection,
+                        )
+                    )
+
+        suggested: dict[str, Any] = {
+            CONF_PLAN_ICON: plan.icon if plan else None,
+            CONF_SCHEDULE_LINKS: dict(plan.schedules) if plan else {},
+            CONF_ACTIVATION: (
+                {
+                    key: value
+                    for key, value in (
+                        (CONF_PLAN_MIN_OUTDOOR_TEMP, plan.min_outdoor_temp),
+                        (CONF_PLAN_MAX_OUTDOOR_TEMP, plan.max_outdoor_temp),
+                    )
+                    if value is not None
+                }
+                if plan
+                else {}
+            ),
+        }
+        schema: dict[vol.Marker, Any] = {
+            vol.Required(
+                CONF_NAME, default=plan.name if plan else vol.UNDEFINED
+            ): TextSelector(),
+            vol.Optional(CONF_PLAN_ICON): IconSelector(),
+        }
+        if selection.mode == PLAN_MODE_OUTDOOR_TEMP:
+            schema[vol.Optional(CONF_ACTIVATION)] = section(
+                vol.Schema(
+                    {
+                        vol.Optional(CONF_PLAN_MIN_OUTDOOR_TEMP): _temperature_selector(
+                            self._sensor_unit(selection)
+                        ),
+                        vol.Optional(CONF_PLAN_MAX_OUTDOOR_TEMP): _temperature_selector(
+                            self._sensor_unit(selection)
+                        ),
+                    }
+                )
+            )
+        fields: dict[str, ObjectSelectorField] = {
+            target.key: ObjectSelectorField(
+                label=target.name,
+                required=False,
+                selector=EntitySelector(
+                    EntitySelectorConfig(domain=SCHEDULE_DOMAIN)
+                ).serialize()["selector"],
+            )
+            for target in room.targets
+        }
+        schema[vol.Optional(CONF_SCHEDULE_LINKS, default=dict)] = ObjectSelector(
+            ObjectSelectorConfig(fields=fields)
+        )
+        schema[
+            vol.Required(
+                CONF_SCHEDULED_TARGETS,
+                default=[
+                    target.key
+                    for target in room.targets
+                    if room.behavior_for(target.key).schedule_enabled
+                ],
+            )
+        ] = SelectSelector(
+            SelectSelectorConfig(
+                options=[
+                    SelectOptionDict(value=target.key, label=target.name)
+                    for target in room.targets
+                ],
+                multiple=True,
+                mode=SelectSelectorMode.LIST,
+            )
+        )
+        if plan and len(room.plans) > 1:
+            schema[vol.Optional(CONF_REMOVE, default=False)] = BooleanSelector()
+        return self.async_show_form(
+            step_id="plan_details",
+            data_schema=self.add_suggested_values_to_schema(
+                vol.Schema(schema), user_input if user_input is not None else suggested
+            ),
+            errors=errors,
+            last_step=True,
+        )
+
+    async def async_step_preferences(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
+        """Configure hold limits and wrapped-entity visibility together."""
+        room = self.room
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            holds = user_input.get(CONF_HOLD_LIMITS, {})
+            default = int(
+                holds.get(CONF_OVERRIDE_DEFAULT_MINUTES, room.override.default_minutes)
+            )
+            maximum = int(
+                holds.get(CONF_OVERRIDE_MAX_MINUTES, room.override.max_minutes)
+            )
+            if default > maximum:
+                errors["base"] = "override_bounds"
+            else:
+                return self.async_create_entry(
+                    data=options_from_config(
+                        room,
+                        override=OverrideConfig(
+                            default_minutes=default, max_minutes=maximum
+                        ),
+                        hide_targets=user_input[CONF_HIDE_TARGETS],
+                    )
+                )
+        return self.async_show_form(
+            step_id="preferences",
+            data_schema=self.add_suggested_values_to_schema(
+                vol.Schema(
+                    {
+                        vol.Required(
+                            CONF_HIDE_TARGETS, default=room.hide_targets
+                        ): BooleanSelector(),
+                        vol.Optional(CONF_HOLD_LIMITS): section(
+                            vol.Schema(
+                                {
+                                    vol.Required(
+                                        CONF_OVERRIDE_DEFAULT_MINUTES,
+                                        default=room.override.default_minutes,
+                                    ): NumberSelector(
+                                        NumberSelectorConfig(
+                                            min=1,
+                                            max=1440,
+                                            step=1,
+                                            mode=NumberSelectorMode.BOX,
+                                            unit_of_measurement="min",
+                                        )
+                                    ),
+                                    vol.Required(
+                                        CONF_OVERRIDE_MAX_MINUTES,
+                                        default=room.override.max_minutes,
+                                    ): NumberSelector(
+                                        NumberSelectorConfig(
+                                            min=1,
+                                            max=1440,
+                                            step=1,
+                                            mode=NumberSelectorMode.BOX,
+                                            unit_of_measurement="min",
+                                        )
+                                    ),
+                                }
+                            ),
+                            {"collapsed": True},
+                        ),
+                    }
+                ),
+                user_input,
+            ),
+            errors=errors,
+            last_step=True,
+        )
 
     # ------------------------------------------------------------------
     # Targets
@@ -403,7 +785,7 @@ class ScheduledClimateOptionsFlow(config_entries.OptionsFlow):
                     ): SelectSelector(
                         SelectSelectorConfig(
                             options=list(OFF_BEHAVIORS),
-                            mode=SelectSelectorMode.DROPDOWN,
+                            mode=SelectSelectorMode.LIST,
                             translation_key="off_behavior",
                         )
                     ),
@@ -469,368 +851,4 @@ class ScheduledClimateOptionsFlow(config_entries.OptionsFlow):
         plans = [plan.with_schedule(target.key, None) for plan in room.plans]
         return self.async_create_entry(
             data=options_from_config(room, behaviors=behaviors, plans=plans)
-        )
-
-    # ------------------------------------------------------------------
-    # Plans
-    # ------------------------------------------------------------------
-
-    async def async_step_add_plan(
-        self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
-        """Add a named plan to the room."""
-        room = self.room
-        errors: dict[str, str] = {}
-
-        if user_input is not None:
-            name = user_input[CONF_NAME].strip()
-            minimum = user_input.get(CONF_PLAN_MIN_OUTDOOR_TEMP)
-            maximum = user_input.get(CONF_PLAN_MAX_OUTDOOR_TEMP)
-            if room.plan_by_name(name) is not None:
-                errors[CONF_NAME] = "plan_name_taken"
-            elif minimum is not None and maximum is not None and minimum >= maximum:
-                errors["base"] = "plan_band_inverted"
-            else:
-                plan = PlanConfig(
-                    id=new_key(),
-                    name=name,
-                    icon=user_input.get(CONF_PLAN_ICON) or None,
-                    min_outdoor_temp=minimum,
-                    max_outdoor_temp=maximum,
-                )
-                return self.async_create_entry(
-                    data=options_from_config(room, plans=[*room.plans, plan])
-                )
-
-        return self.async_show_form(
-            step_id="add_plan",
-            data_schema=vol.Schema(
-                {
-                    vol.Required(CONF_NAME): TextSelector(),
-                    vol.Optional(CONF_PLAN_ICON): IconSelector(),
-                    vol.Optional(CONF_PLAN_MIN_OUTDOOR_TEMP): _temperature_selector(),
-                    vol.Optional(CONF_PLAN_MAX_OUTDOOR_TEMP): _temperature_selector(),
-                }
-            ),
-            errors=errors,
-        )
-
-    async def async_step_edit_plan(
-        self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
-        """Pick which plan to edit."""
-        room = self.room
-        if not room.plans:
-            return self.async_abort(reason="no_plans")
-
-        if user_input is not None:
-            self._plan_id = user_input[CONF_PLAN]
-            return await self.async_step_plan_options()
-
-        return self.async_show_form(
-            step_id="edit_plan",
-            data_schema=vol.Schema(
-                {
-                    vol.Required(CONF_PLAN): SelectSelector(
-                        SelectSelectorConfig(
-                            options=[
-                                SelectOptionDict(value=plan.id, label=plan.name)
-                                for plan in room.plans
-                            ],
-                            mode=SelectSelectorMode.DROPDOWN,
-                        )
-                    )
-                }
-            ),
-        )
-
-    async def async_step_plan_options(
-        self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
-        """Edit or delete one plan."""
-        room = self.room
-        plan = room.plan_by_id(self._plan_id)
-        if plan is None:
-            return self.async_abort(reason="no_plans")
-
-        errors: dict[str, str] = {}
-
-        if user_input is not None:
-            if user_input.get(CONF_REMOVE):
-                if len(room.plans) <= 1:
-                    errors["base"] = "last_plan"
-                else:
-                    plans = [
-                        existing for existing in room.plans if existing.id != plan.id
-                    ]
-                    return self.async_create_entry(
-                        data=options_from_config(room, plans=plans)
-                    )
-            else:
-                name = user_input[CONF_NAME].strip()
-                clash = room.plan_by_name(name)
-                minimum = user_input.get(CONF_PLAN_MIN_OUTDOOR_TEMP)
-                maximum = user_input.get(CONF_PLAN_MAX_OUTDOOR_TEMP)
-                if clash is not None and clash.id != plan.id:
-                    errors[CONF_NAME] = "plan_name_taken"
-                elif minimum is not None and maximum is not None and minimum >= maximum:
-                    errors["base"] = "plan_band_inverted"
-                else:
-                    updated = replace(
-                        plan,
-                        name=name,
-                        icon=user_input.get(CONF_PLAN_ICON) or None,
-                        min_outdoor_temp=minimum,
-                        max_outdoor_temp=maximum,
-                    )
-                    plans = [
-                        updated if existing.id == plan.id else existing
-                        for existing in room.plans
-                    ]
-                    return self.async_create_entry(
-                        data=options_from_config(room, plans=plans)
-                    )
-
-        schema: dict[vol.Marker, Any] = {
-            vol.Required(CONF_NAME, default=plan.name): TextSelector(),
-            vol.Optional(
-                CONF_PLAN_ICON, default=plan.icon or vol.UNDEFINED
-            ): IconSelector(),
-            vol.Optional(
-                CONF_PLAN_MIN_OUTDOOR_TEMP,
-                default=(
-                    plan.min_outdoor_temp
-                    if plan.min_outdoor_temp is not None
-                    else vol.UNDEFINED
-                ),
-            ): _temperature_selector(),
-            vol.Optional(
-                CONF_PLAN_MAX_OUTDOOR_TEMP,
-                default=(
-                    plan.max_outdoor_temp
-                    if plan.max_outdoor_temp is not None
-                    else vol.UNDEFINED
-                ),
-            ): _temperature_selector(),
-            vol.Required(CONF_REMOVE, default=False): BooleanSelector(),
-        }
-        return self.async_show_form(
-            step_id="plan_options",
-            data_schema=vol.Schema(schema),
-            errors=errors,
-            description_placeholders={"name": plan.name},
-        )
-
-    # ------------------------------------------------------------------
-    # Schedule helpers
-    # ------------------------------------------------------------------
-
-    async def async_step_link_schedule(
-        self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
-        """Point one target and plan at a schedule helper."""
-        room = self.room
-        if not room.targets:
-            return self.async_abort(reason="no_targets")
-        if not room.plans:
-            return self.async_abort(reason="no_plans")
-
-        errors: dict[str, str] = {}
-
-        if user_input is not None:
-            plan = room.plan_by_id(user_input[CONF_PLAN])
-            target_key = user_input[CONF_TARGET]
-            schedule_entity_id = user_input.get(CONF_SCHEDULE_ENTITY_ID) or None
-            if plan is None or room.target_by_key(target_key) is None:
-                errors["base"] = "target_not_found"
-            elif (
-                schedule_entity_id is not None
-                and self.hass.states.get(schedule_entity_id) is None
-            ):
-                errors[CONF_SCHEDULE_ENTITY_ID] = "schedule_not_found"
-            else:
-                updated = plan.with_schedule(target_key, schedule_entity_id)
-                plans = [
-                    updated if existing.id == plan.id else existing
-                    for existing in room.plans
-                ]
-                return self.async_create_entry(
-                    data=options_from_config(room, plans=plans)
-                )
-
-        return self.async_show_form(
-            step_id="link_schedule",
-            data_schema=vol.Schema(
-                {
-                    vol.Required(CONF_TARGET): SelectSelector(
-                        SelectSelectorConfig(
-                            options=[
-                                SelectOptionDict(value=target.key, label=target.name)
-                                for target in room.targets
-                            ],
-                            mode=SelectSelectorMode.DROPDOWN,
-                        )
-                    ),
-                    vol.Required(CONF_PLAN): SelectSelector(
-                        SelectSelectorConfig(
-                            options=[
-                                SelectOptionDict(value=plan.id, label=plan.name)
-                                for plan in room.plans
-                            ],
-                            mode=SelectSelectorMode.DROPDOWN,
-                        )
-                    ),
-                    vol.Optional(CONF_SCHEDULE_ENTITY_ID): EntitySelector(
-                        EntitySelectorConfig(domain=SCHEDULE_DOMAIN)
-                    ),
-                }
-            ),
-            errors=errors,
-        )
-
-    # ------------------------------------------------------------------
-    # Plan selection and holds
-    # ------------------------------------------------------------------
-
-    async def async_step_plan_selection(
-        self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
-        """Choose how the active plan is picked."""
-        room = self.room
-        selection = room.plan_selection
-        errors: dict[str, str] = {}
-
-        if user_input is not None:
-            mode = user_input[CONF_PLAN_SELECTION_MODE]
-            outdoor = user_input.get(CONF_OUTDOOR_TEMP_ENTITY_ID) or None
-            if mode == PLAN_MODE_OUTDOOR_TEMP and outdoor is None:
-                errors[CONF_OUTDOOR_TEMP_ENTITY_ID] = "outdoor_sensor_required"
-            else:
-                return self.async_create_entry(
-                    data=options_from_config(
-                        room,
-                        plan_selection=PlanSelectionConfig(
-                            mode=mode,
-                            outdoor_temp_entity_id=outdoor,
-                            hysteresis=float(user_input[CONF_HYSTERESIS]),
-                            sustain_minutes=int(user_input[CONF_SUSTAIN_MINUTES]),
-                        ),
-                    )
-                )
-
-        return self.async_show_form(
-            step_id="plan_selection",
-            data_schema=vol.Schema(
-                {
-                    vol.Required(
-                        CONF_PLAN_SELECTION_MODE, default=selection.mode
-                    ): SelectSelector(
-                        SelectSelectorConfig(
-                            options=list(PLAN_MODES),
-                            mode=SelectSelectorMode.DROPDOWN,
-                            translation_key="plan_selection_mode",
-                        )
-                    ),
-                    vol.Optional(
-                        CONF_OUTDOOR_TEMP_ENTITY_ID,
-                        default=selection.outdoor_temp_entity_id or vol.UNDEFINED,
-                    ): EntitySelector(
-                        EntitySelectorConfig(
-                            domain=[Platform.SENSOR, Platform.NUMBER, "input_number"]
-                        )
-                    ),
-                    vol.Required(
-                        CONF_HYSTERESIS, default=selection.hysteresis
-                    ): NumberSelector(
-                        NumberSelectorConfig(
-                            min=0, max=20, step=0.5, mode=NumberSelectorMode.BOX
-                        )
-                    ),
-                    vol.Required(
-                        CONF_SUSTAIN_MINUTES, default=selection.sustain_minutes
-                    ): NumberSelector(
-                        NumberSelectorConfig(
-                            min=0, max=1440, step=5, mode=NumberSelectorMode.BOX
-                        )
-                    ),
-                }
-            ),
-            errors=errors,
-        )
-
-    async def async_step_override(
-        self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
-        """Set the bounds every temporary hold must respect."""
-        room = self.room
-        override = room.override
-        errors: dict[str, str] = {}
-
-        if user_input is not None:
-            default_minutes = int(user_input[CONF_OVERRIDE_DEFAULT_MINUTES])
-            max_minutes = int(user_input[CONF_OVERRIDE_MAX_MINUTES])
-            if default_minutes > max_minutes:
-                errors["base"] = "override_bounds"
-            else:
-                return self.async_create_entry(
-                    data=options_from_config(
-                        room,
-                        override=OverrideConfig(
-                            default_minutes=default_minutes,
-                            max_minutes=max_minutes,
-                        ),
-                    )
-                )
-
-        return self.async_show_form(
-            step_id="override",
-            data_schema=vol.Schema(
-                {
-                    vol.Required(
-                        CONF_OVERRIDE_DEFAULT_MINUTES,
-                        default=override.default_minutes,
-                    ): NumberSelector(
-                        NumberSelectorConfig(
-                            min=1, max=1440, step=5, mode=NumberSelectorMode.BOX
-                        )
-                    ),
-                    vol.Required(
-                        CONF_OVERRIDE_MAX_MINUTES, default=override.max_minutes
-                    ): NumberSelector(
-                        NumberSelectorConfig(
-                            min=1, max=1440, step=5, mode=NumberSelectorMode.BOX
-                        )
-                    ),
-                }
-            ),
-            errors=errors,
-        )
-
-    async def async_step_visibility(
-        self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
-        """Choose whether the wrapped climate entities stay visible.
-
-        Each target is mirrored by a wrapper entity, so leaving both visible
-        shows every thermostat twice. Hiding only affects the user interface;
-        automations, history and the APIs keep addressing the wrapped entity.
-        """
-        room = self.room
-
-        if user_input is not None:
-            return self.async_create_entry(
-                data=options_from_config(
-                    room, hide_targets=bool(user_input[CONF_HIDE_TARGETS])
-                )
-            )
-
-        return self.async_show_form(
-            step_id="visibility",
-            data_schema=vol.Schema(
-                {
-                    vol.Required(
-                        CONF_HIDE_TARGETS, default=room.hide_targets
-                    ): BooleanSelector()
-                }
-            ),
         )

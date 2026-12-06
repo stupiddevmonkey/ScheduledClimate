@@ -28,16 +28,102 @@
     "step": {
       "init": {
         "title": "Scheduled Climate",
-        "description": "Manage the climate entities, plans and schedules for this room.",
+        "description": "Configure plans and their schedules together, manage climate entities, or adjust room preferences.",
+        "menu_options": {
+          "plans": "Plans & automatic selection",
+          "targets": "Climate entities",
+          "preferences": "Room preferences"
+        }
+      },
+      "targets": {
+        "title": "Climate entities",
+        "description": "Manage the thermostats in this room. Schedule links are configured with each plan.",
         "menu_options": {
           "add_target": "Add a climate entity",
-          "edit_target": "Edit a climate entity",
-          "add_plan": "Add a plan",
-          "edit_plan": "Edit a plan",
-          "link_schedule": "Link a schedule helper",
-          "plan_selection": "How the active plan is chosen",
-          "override": "Holds",
-          "visibility": "Wrapped entities"
+          "edit_target": "Edit a climate entity"
+        }
+      },
+      "plans": {
+        "title": "Plans & automatic selection",
+        "description": "Step 1 of 2: choose how the room selects plans, then configure a plan and its schedules. Nothing is saved until the final screen unless you choose Save selection settings only.",
+        "data": {
+          "mode": "Choose plans",
+          "outdoor_temp_entity_id": "Outdoor temperature sensor",
+          "plan_action": "Next",
+          "plan": "Plan to edit"
+        },
+        "data_description": {
+          "mode": "Outdoor rules apply to every plan. Manually pinned plans stay pinned until you choose Automatic on the dashboard.",
+          "outdoor_temp_entity_id": "Required for outdoor selection. Temperature values use this entity's reported unit, not the thermostat's.",
+          "plan": "Used only when editing an existing plan."
+        },
+        "sections": {
+          "switching": {
+            "name": "Advanced: prevent frequent switching",
+            "description": "These settings apply to every automatic plan in the room. Leave them unchanged unless you need faster switching or less sensitivity.",
+            "data": {
+              "hysteresis": "Temperature dead band",
+              "sustain_minutes": "Wait before entering a new plan"
+            },
+            "data_description": {
+              "hysteresis": "The active plan holds until the reading leaves its bounds by half this width. For a 70\u00b0F lower bound and a width of 2\u00b0F, an active plan holds down to 69\u00b0F. Use 0 for exact boundaries. Values use the outdoor sensor's unit.",
+              "sustain_minutes": "A new plan must match continuously for this many minutes. Use 0 to enter immediately. Leaving all matching bands stops scheduling immediately; this delay does not keep an excluded plan running."
+            }
+          }
+        }
+      },
+      "plan_details": {
+        "title": "Plan rules & schedules",
+        "description": "Step 2 of 2: name the plan. Use Edit under Schedule helpers to pick helpers by target, then check targets to enable. Submit saves this plan and the selection settings together.",
+        "data": {
+          "name": "Plan name",
+          "icon": "Plan icon",
+          "schedule_links": "Schedule helpers by climate entity",
+          "scheduled_targets": "Climate entities that follow schedules",
+          "remove": "Delete this plan"
+        },
+        "data_description": {
+          "schedule_links": "One helper per target. Clear a picker to unlink without deleting the helper. Create new helpers in the dashboard schedule editor.",
+          "scheduled_targets": "Applies across every plan. Unchecked targets stay paused; linking a helper alone does not enable them.",
+          "remove": "Deletes this plan and its links, not the schedule helpers. No other edits on this screen are applied when deleting."
+        },
+        "sections": {
+          "activation": {
+            "name": "Outdoor temperature rule",
+            "description": "Both empty: fallback. Lower only: warm weather. Upper only: cold weather. Both: temperature window. No matching plan: scheduling inactive.",
+            "data": {
+              "min_outdoor_temp": "At or above",
+              "max_outdoor_temp": "Below"
+            },
+            "data_description": {
+              "min_outdoor_temp": "Inclusive lower bound: 70\u00b0F means this plan can start at 70\u00b0F or warmer. Values use the selected outdoor sensor's unit.",
+              "max_outdoor_temp": "Exclusive upper bound: 70\u00b0F means this plan applies below 70\u00b0F, not at 70\u00b0F. When both bounds are set, the lower value must be smaller."
+            }
+          }
+        }
+      },
+      "preferences": {
+        "title": "Room preferences",
+        "description": "Adjust presentation and temporary hold limits without changing plans or schedules.",
+        "data": {
+          "hide_targets": "Hide the original climate entities"
+        },
+        "data_description": {
+          "hide_targets": "Shows only the Scheduled Climate wrappers in pickers and dashboards, avoiding duplicate thermostats. Automations, history and APIs still use the originals. Entities you hid yourself are never changed."
+        },
+        "sections": {
+          "hold_limits": {
+            "name": "Temporary hold limits",
+            "description": "A hold temporarily replaces one target's schedule. These limits apply to every target in the room.",
+            "data": {
+              "default_minutes": "Default hold length",
+              "max_minutes": "Longest hold allowed"
+            },
+            "data_description": {
+              "default_minutes": "Duration initially offered by the dashboard hold dialog; it must not exceed the maximum.",
+              "max_minutes": "Upper limit on timed holds, including holds requested through services."
+            }
+          }
         }
       },
       "add_target": {
@@ -55,6 +141,14 @@
       },
       "target_options": {
         "title": "Climate entity",
+        "description": "Configure {name}. Link schedule helpers and enable targets from Plans & automatic selection, or adjust this target's behavior here.",
+        "data_description": {
+          "schedule_enabled": "Pauses or enables this target across every plan. A linked helper for the active plan is still required.",
+          "default_hvac_mode": "Used only when a block has no HVAC mode and no recent supported active mode can be restored.",
+          "off_behavior": "Applies outside scheduled blocks and when automatic selection leaves every temperature band. Ignore preserves the device's current settings.",
+          "apply_on_start": "Apply the current block immediately after startup or reload. Disable to preserve the device's settings until the next scheduled change.",
+          "remove": "Removes this target and its schedule links from the room. Its thermostat and helpers are never deleted."
+        },
         "data": {
           "name": "Name",
           "target_entity_id": "Climate entity",
@@ -63,66 +157,6 @@
           "off_behavior": "When no block is active",
           "apply_on_start": "Apply the active block on startup",
           "remove": "Remove this climate entity from the room"
-        }
-      },
-      "add_plan": {
-        "title": "Add a plan",
-        "data": {
-          "name": "Plan name",
-          "icon": "Icon",
-          "min_outdoor_temp": "Activate at or above this outdoor temperature",
-          "max_outdoor_temp": "Activate below this outdoor temperature"
-        },
-        "description": "Leave both temperatures empty for the plan that applies whenever no other plan matches. Set only the lower bound for a warm-weather plan, only the upper bound for a cold-weather plan, or both to limit the plan to a band."
-      },
-      "edit_plan": {
-        "title": "Edit a plan",
-        "data": {
-          "plan": "Plan to edit"
-        }
-      },
-      "plan_options": {
-        "title": "Plan",
-        "data": {
-          "name": "Plan name",
-          "icon": "Icon",
-          "min_outdoor_temp": "Activate at or above this outdoor temperature",
-          "remove": "Delete this plan",
-          "max_outdoor_temp": "Activate below this outdoor temperature"
-        },
-        "description": "Leave both temperatures empty for the plan that applies whenever no other plan matches. Set only the lower bound for a warm-weather plan, only the upper bound for a cold-weather plan, or both to limit the plan to a band."
-      },
-      "link_schedule": {
-        "title": "Link a schedule helper",
-        "description": "Link a schedule helper to a climate entity for a plan. Clearing the helper unlinks it; the helper itself is never deleted.",
-        "data": {
-          "target": "Climate entity",
-          "plan": "Plan",
-          "schedule_entity_id": "Schedule helper"
-        }
-      },
-      "plan_selection": {
-        "title": "How the active plan is chosen",
-        "description": "A plan keeps its band until the reading leaves it by half the hysteresis, and the reading must hold for the sustain window before the plan switches.",
-        "data": {
-          "mode": "How the active plan is chosen",
-          "outdoor_temp_entity_id": "Outdoor temperature sensor",
-          "hysteresis": "Hysteresis",
-          "sustain_minutes": "Sustain the reading for"
-        }
-      },
-      "override": {
-        "title": "Holds",
-        "data": {
-          "default_minutes": "Default hold length",
-          "max_minutes": "Longest hold allowed"
-        }
-      },
-      "visibility": {
-        "title": "Wrapped entities",
-        "description": "Each climate entity in this room is mirrored by a Scheduled Climate entity. Hiding the original keeps each thermostat from appearing twice in pickers, voice assistants and auto-generated dashboards. Hiding only affects the user interface: automations, scripts, history and the APIs keep using the original entity.",
-        "data": {
-          "hide_targets": "Hide the original climate entities"
         }
       }
     },
@@ -136,7 +170,10 @@
       "schedule_not_found": "The selected schedule helper does not exist",
       "outdoor_sensor_required": "Select an outdoor temperature sensor to choose plans automatically",
       "override_bounds": "The default hold must not be longer than the longest hold allowed",
-      "plan_band_inverted": "The lower temperature must be below the upper temperature"
+      "plan_band_inverted": "The lower temperature must be below the upper temperature",
+      "outdoor_sensor_not_found": "The selected outdoor temperature entity does not exist",
+      "plan_required": "Choose a plan to edit",
+      "plan_name_required": "Enter a non-empty plan name"
     },
     "abort": {
       "no_targets": "Add a climate entity to this room first",
@@ -166,6 +203,13 @@
     }
   },
   "selector": {
+    "plan_action": {
+      "options": {
+        "edit": "Edit a plan and its schedules",
+        "add": "Create a new plan",
+        "settings": "Save selection settings only"
+      }
+    },
     "hvac_mode": {
       "options": {
         "auto": "Auto",
