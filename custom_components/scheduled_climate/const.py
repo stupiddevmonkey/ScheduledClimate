@@ -37,6 +37,18 @@ CONF_OVERRIDE_MAX_MINUTES = "max_minutes"
 
 CONF_HIDE_TARGETS = "hide_targets"
 
+CONF_PLAN_ACTION = "plan_action"
+CONF_PLAN_CHOICE = "plan"
+CONF_SWITCHING = "switching"
+CONF_ACTIVATION = "activation"
+CONF_SCHEDULE_LINKS = "schedule_links"
+CONF_SCHEDULED_TARGETS = "scheduled_targets"
+CONF_HOLD_LIMITS = "hold_limits"
+
+PLAN_ACTION_EDIT = "edit"
+PLAN_ACTION_ADD = "add"
+PLAN_ACTION_SETTINGS = "settings"
+
 SERVICE_START_ON_TIMER = "start_on_timer"
 SERVICE_START_OFF_TIMER = "start_off_timer"
 SERVICE_CANCEL_TIMER = "cancel_timer"

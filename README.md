@@ -26,11 +26,13 @@ See the **[complete user guide](docs/USER_GUIDE.md)** for installation, configur
 2. Install **Scheduled Climate** and restart Home Assistant.
 3. Open **Settings > Devices & services > Add integration**, select **Scheduled Climate**, name the room, and choose its first climate entity.
 
-Add more climate entities, plans and schedule links afterwards from **Configure** on the entry.
+Add more climate entities, plans and schedule links afterwards from **Configure** on the entry. The guided **Plans & automatic selection** workflow brings selection mode, outdoor rules, schedule links and target enabling together, using native Home Assistant pickers and contextual help.
+
+![Guided plan configuration](docs/images/options-plan-details.png)
 
 The integration serves and registers its dashboard card automatically. A separate frontend download or Lovelace resource is not required.
 
-Each climate entity you add is mirrored by a Scheduled Climate entity, and the original is hidden while it is wrapped so thermostats do not appear twice. Hiding is a user-interface concern only — automations, history and the APIs keep using the original entity — and it is reversed if you remove the target or uninstall the integration. Turn off **Wrapped entities** in the options to keep both visible.
+Each climate entity you add is mirrored by a Scheduled Climate entity, and the original is hidden while it is wrapped so thermostats do not appear twice. Hiding is a user-interface concern only — automations, history and the APIs keep using the original entity — and it is reversed if you remove the target or uninstall the integration. Open **Room preferences** and turn off **Hide the original climate entities** to keep both visible.
 
 ![Add Scheduled Climate configuration flow](docs/images/integration-setup.png)
 
